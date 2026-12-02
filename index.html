@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<title>Birbank · прототип</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='17' fill='%23fff' text-anchor='middle'%3EB%3C/text%3E%3C/svg%3E">
+<style>
+  :root{--bg:#fff;--fg:#111;--mut:#8a8a8e;--key:#f2f2f5;--keyOn:#dcdce1;--err:#e5484d}
+  @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f7;--mut:#8e8e93;--key:#1c1c1e;--keyOn:#3a3a3c}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif}
+  .lk{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px calc(24px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+  .logo{width:56px;height:56px;border-radius:16px;background:var(--fg);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:28px;letter-spacing:-.5px}
+  h1{margin:14px 0 2px;font-size:22px;font-weight:700;letter-spacing:-.3px}
+  .sub{color:var(--mut);font-size:14px}
+  .msg{margin:26px 0 14px;font-size:15px;min-height:20px}
+  .msg.err{color:var(--err)}
+  .dots{display:flex;gap:14px;height:16px;margin-bottom:34px}
+  .dots i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--fg);display:block;transition:background .12s}
+  .dots i.on{background:var(--fg)}
+  .dots.shake{animation:sh .38s}
+  @keyframes sh{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+  .pad{display:grid;grid-template-columns:repeat(3,76px);gap:16px 26px}
+  .pad button{width:76px;height:76px;border-radius:50%;border:0;background:var(--key);color:var(--fg);font-family:inherit;font-size:30px;font-weight:400;line-height:1;cursor:pointer;touch-action:manipulation}
+  .pad button:active{background:var(--keyOn)}
+  .pad button.ghost{background:transparent;font-size:15px;color:var(--mut)}
+  .pad button:disabled{opacity:.4}
+  .busy .pad{pointer-events:none;opacity:.5}
+  .spin{width:22px;height:22px;border:2.5px solid var(--key);border-top-color:var(--fg);border-radius:50%;animation:rt .8s linear infinite;margin:0 auto}
+  @keyframes rt{to{transform:rotate(360deg)}}
+  .hidden{display:none}
+  .foot{margin-top:28px;color:var(--mut);font-size:12px;text-align:center;max-width:300px}
+</style>
+</head>
+<body>
+<div class="lk" id="lk">
+  <div class="logo">B</div>
+  <h1>Birbank</h1>
+  <div class="sub">прототип · prototype</div>
+  <div class="msg" id="msg">Введите код · Enter passcode</div>
+  <div class="dots" id="dots"></div>
+  <div class="pad" id="pad"></div>
+  <div class="foot hidden" id="foot"></div>
+</div>
+<script>
+(() => {
+  const CFG = {"v":1,"file":"p.bin","len":6,"iter":600000,"salt":"+gfDj258NFqXmGEPwvRYhg==","iv":"JG3l0NaAFFyhQ+95"};
+  const $ = id => document.getElementById(id);
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const enc = u => btoa(String.fromCharCode.apply(null, new Uint8Array(u)));
+  const KEY = 'bbp-key-' + CFG.salt.slice(0, 10);
+  const store = {
+    get(){ try { return localStorage.getItem(KEY); } catch(e){ return null; } },
+    set(v){ try { Object.keys(localStorage).forEach(k => { if (k.startsWith('bbp-key-') && k !== KEY) localStorage.removeItem(k); }); localStorage.setItem(KEY, v); } catch(e){} },
+    del(){ try { localStorage.removeItem(KEY); } catch(e){} }
+  };
+  const lk = $('lk'), msg = $('msg'), dots = $('dots'), pad = $('pad'), foot = $('foot');
+  let code = '';
+  const bin = fetch(CFG.file, {cache: 'no-cache'}).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+
+  for (let i = 0; i < CFG.len; i++) dots.appendChild(document.createElement('i'));
+  ['1','2','3','4','5','6','7','8','9','','0','⌫'].forEach(k => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (k === '') { b.className = 'ghost'; b.disabled = true; b.style.visibility = 'hidden'; }
+    else if (k === '⌫') { b.className = 'ghost'; b.textContent = 'Стереть'; b.setAttribute('aria-label', 'Delete'); b.onclick = del; }
+    else { b.textContent = k; b.onclick = () => press(k); }
+    pad.appendChild(b);
+  });
+  function paint(){ [...dots.children].forEach((d, i) => d.classList.toggle('on', i < code.length)); }
+  function press(k){ if (lk.classList.contains('busy') || code.length >= CFG.len) return; code += k; paint(); if (code.length === CFG.len) tryCode(); }
+  function del(){ if (lk.classList.contains('busy')) return; code = code.slice(0, -1); paint(); }
+  function onKey(e){ if (/^[0-9]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') del(); }
+  window.addEventListener('keydown', onKey);
+
+  async function deriveRaw(pin){
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return crypto.subtle.deriveBits({name: 'PBKDF2', salt: b64(CFG.salt), iterations: CFG.iter, hash: 'SHA-256'}, base, 256);
+  }
+  async function open(raw){
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const data = await bin;
+    const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(CFG.iv)}, key, data);
+    if (!('DecompressionStream' in window)) throw Object.assign(new Error('old'), {old: true});
+    const stream = new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).text();
+  }
+  function show(html){
+    window.removeEventListener('keydown', onKey);
+    document.open();
+    document.write(html);
+    document.close();
+  }
+  function busy(on){ lk.classList.toggle('busy', on); if (on) msg.innerHTML = '<div class="spin"></div>'; }
+  function fail(text){
+    busy(false); code = ''; paint();
+    msg.textContent = text; msg.classList.add('err');
+    dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
+  }
+  async function tryCode(){
+    busy(true); msg.classList.remove('err');
+    let raw;
+    try { raw = await deriveRaw(code); } catch(e){ return fail('Браузер не поддерживает шифрование'); }
+    try {
+      const html = await open(raw);
+      store.set(enc(raw));
+      show(html);
+    } catch(e){
+      if (e && e.old) return fail('Обновите браузер');
+      if (e && /HTTP|fetch|network/i.test(String(e.message))) return fail('Нет связи, попробуйте ещё раз');
+      fail('Неверный код · Wrong passcode');
+    }
+  }
+  (async () => {
+    const saved = store.get();
+    if (!saved) return;
+    busy(true);
+    try { show(await open(b64(saved))); }
+    catch(e){
+      busy(false);
+      if (e && /HTTP|fetch|network/i.test(String(e.message))) { msg.textContent = 'Нет связи, обновите страницу'; msg.classList.add('err'); return; }
+      store.del(); msg.textContent = 'Введите код · Enter passcode';
+    }
+  })();
+})();
+</script>
+</body>
+</html>
